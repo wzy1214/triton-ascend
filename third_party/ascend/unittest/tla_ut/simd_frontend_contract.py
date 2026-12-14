@@ -898,6 +898,7 @@ def test_vcvt_masks_follow_the_source_register():
     simd.vcvt(_vec(128, tl.float16), tl.float32, _semantic=sem)
     assert sem.builder.calls[0] == ("pge", ("ALL", 128))
     assert _last(sem)[0] == "vcvt"
+    assert _last(sem)[1][-1] == "zeroing"
     # f32 -> f16 narrowing: the f32 source register's 64-lane mask
     sem = _Semantic()
     simd.vcvt(_vec(64, tl.float32), tl.float16, _semantic=sem)
@@ -913,12 +914,10 @@ def test_vcvt_masks_follow_the_source_register():
         simd.vcvt(_vec(64, tl.float32), tl.float16, mask=_mask(128), _semantic=_Semantic())
 
 
-def test_vcvt_rejects_merging():
-    """vcvt changes dtype, so no result-typed merge source exists."""
-    with pytest.raises(ValueError, match="does not support MODE.MERGING"):
-        simd.vcvt(_vec(64, tl.float32), tl.float16, mode=simd.MODE.MERGING, _semantic=_Semantic())
-    with pytest.raises(ValueError, match="invalid mode"):
-        simd.vcvt(_vec(64, tl.float32), tl.float16, mode="MODE_WHATEVER", _semantic=_Semantic())
+@pytest.mark.parametrize("mode", [simd.MODE.ZEROING, simd.MODE.MERGING])
+def test_vcvt_rejects_mode_argument(mode):
+    with pytest.raises(TypeError, match="unexpected keyword argument 'mode'"):
+        simd.vcvt(_vec(64, tl.float32), tl.float16, mode=mode, _semantic=_Semantic())
 
 
 def test_precision_tiers():

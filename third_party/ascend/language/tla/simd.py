@@ -62,7 +62,7 @@ selects the op's own first vector operand for the inactive lanes with
 ``ave.hir.vsel`` -- for the accumulate ops that operand is ``acc``, which is
 exactly CANN's dst-preserving predicate (CANN itself lowers merging to a vsel
 against the destination on its V920 software-merge path).  ``vcvt`` has no
-same-typed operand and rejects ``MODE.MERGING``.  ``vgather``/``vld`` and
+destination-typed operand and uses a fixed predicate mode.  ``vgather``/``vld`` and
 ``vunpack`` produce zero inactive results with either mode; their docstrings
 describe memory-access and output-mask semantics. The other register ops
 forward ``MERGING`` to the TLA C++ builder (``tla_builder.cc``
@@ -269,7 +269,7 @@ class MODE(str, enum.Enum):
     operand is ``acc``, which matches CANN's dst-preserving semantics exactly
     (CANN itself lowers merging to a vsel against the destination on its V920
     software-merge path).  ``vcvt`` changes dtype and has no same-typed
-    operand, so it rejects ``MODE.MERGING``; compose
+    operand. To preserve inactive output lanes, compose
     ``vsel(mask, vcvt(...), keep)`` explicitly there. ``vgather``/``vld``
     and ``vunpack`` return zero in inactive output lanes under both modes.
     The other register ops forward ``MERGING`` to the C++ builder's legacy
@@ -2746,7 +2746,7 @@ def vunpack(src: vector, target_dtype, mask=None, part=PART.EVEN, pp="pp0", sign
 
 @builtin
 def vcvt(src: vector, target_dtype, mask: vector = None, round: tl.constexpr = ROUND.R, sat: tl.constexpr = True,
-         part: tl.constexpr = PART.EVEN, mode: tl.constexpr = MODE.ZEROING, _semantic=None) -> vector:
+         part: tl.constexpr = PART.EVEN, *, _semantic=None) -> vector:
     """
     Elementwise dtype conversion selected by the source/target dtypes:
 
@@ -2772,17 +2772,12 @@ def vcvt(src: vector, target_dtype, mask: vector = None, round: tl.constexpr = R
     :param round: :class:`ROUND` rounding mode (fp -> int and narrowing)
     :param sat: saturate on fp -> int conversion
     :param part: :class:`PART` sub-register selector for width changes
-    :param mode: only ``MODE.ZEROING`` is supported.  The result dtype
-        differs from every operand, so no merge source exists and
-        ``MODE.MERGING`` raises; compose ``vsel(mask, vcvt(...), keep)``
-        explicitly instead.
     """
     _require_vector(src, "src")
     src_tag = _elem_tag(src.dtype)
     out_tag = _elem_tag(target_dtype)
     if out_tag not in _ELEM_SPECS:
         raise ValueError(f"unsupported target dtype {target_dtype}")
-    mode = _check_zeroing_only(mode, "vcvt")
     round_s = str(_unwrap_if_constexpr(round)).lower()
     if round_s not in _ROUND_MODES:
         raise ValueError(f"unknown round mode {round!r}; expected one of {sorted(_ROUND_MODES)}")
@@ -2805,8 +2800,7 @@ def vcvt(src: vector, target_dtype, mask: vector = None, round: tl.constexpr = R
         raise ValueError("vcvt between two integer dtypes is not supported; use vbitcast")
     lanes = src.type.lanes
     mask = _resolve_mask(mask, lanes, _semantic)
-    handle = _semantic.builder.create_simd_vcvt(kind, src.handle, mask.handle, out_tag, part_s, round_s, sat_b,
-                                                _MODE_BUILDER_NAMES[mode])
+    handle = _semantic.builder.create_simd_vcvt(kind, src.handle, mask.handle, out_tag, part_s, round_s, sat_b)
     return vector(handle, vector_type(out_lanes, target_dtype))
 
 
